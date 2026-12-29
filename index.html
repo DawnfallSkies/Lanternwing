@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lanternwing</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1030">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="claude:search" content="Lanternwing is a 3D flying game for phones played sideways. Ride a glowing winged creature over a large sky of floating islands, gather fireflies and relight twelve dim beacons to bring back dawn. It has touch controls, a minimap and sound.">
+<style>
+:root{--ink:#fff6e0;--panel:rgba(14,18,48,.65);--glow:#ffd36b;color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;overflow:hidden;background:#0b1030}
+body{font:600 15px Georgia,serif;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#g{position:fixed;left:0;top:0;overflow:hidden;transform-origin:0 0}
+#g>*{position:absolute}canvas{display:block}
+#hud,#msg{background:var(--panel);border-radius:12px;padding:7px 14px}
+#hud{left:44px;top:12px}
+#msg{left:50%;bottom:20px;transform:translateX(-50%);white-space:nowrap}#msg:empty{display:none}
+#mini{right:44px;top:12px;width:110px;height:110px;border-radius:50%;background:var(--panel)}
+#way{left:50%;top:10px;transform:translateX(-50%);text-align:center;text-shadow:0 1px 4px #000}
+#way b{display:block;font-size:26px;color:var(--glow)}
+#stick{left:60px;bottom:28px;width:120px;height:120px;border-radius:50%;border:2px solid #fff7;background:#fff2;pointer-events:none}
+#stick i{position:absolute;left:36px;top:36px;width:48px;height:48px;border-radius:50%;background:#fffc}
+button{border:0;font:700 18px Georgia,serif;color:#201540;background:var(--glow);touch-action:none}
+#boost{right:60px;bottom:36px;width:96px;height:96px;border-radius:50%}
+#title{inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#0b1030b8;z-index:5}
+#title[hidden]{display:none}h1{font-size:44px;margin:0;color:var(--glow)}p{max-width:30em;margin:12px 20px 18px;line-height:1.5}
+#play{padding:14px 56px;border-radius:30px}
+</style>
+</head>
+<body>
+<div id="g">
+<div id="hud"></div>
+<canvas id="mini" width="220" height="220"></canvas>
+<div id="way"><b id="arrow">▲</b><span id="dist"></span></div>
+<div id="msg"></div>
+<div id="stick"><i></i></div>
+<button id="boost">Soar</button>
+<div id="title"><h1>Lanternwing</h1><p>Hold your phone sideways. Gather 10 fireflies, fly into a dim beacon to light it, and light all 12 to bring back dawn. Teal rings speed you up. Purple wisps steal fireflies.</p><button id="play">Fly</button></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+if(!window.THREE){$('title').textContent='The 3D engine didn’t load. Check your connection and reload.';throw Error('no three')}
+const V=THREE.Vector3,S=1300,root=$('g');
+const ren=new THREE.WebGLRenderer({antialias:true}),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(68,1,1,1600);
+ren.setPixelRatio(Math.min(devicePixelRatio,1.5));root.prepend(ren.domElement);
+let W,H,rot;
+function fit(){rot=innerHeight>innerWidth;W=rot?innerHeight:innerWidth;H=rot?innerWidth:innerHeight;root.style.width=W+'px';root.style.height=H+'px';root.style.transform=rot?`translateX(${innerWidth}px) rotate(90deg)`:'';ren.setSize(W,H);cam.aspect=W/H;cam.updateProjectionMatrix()}
+fit();addEventListener('resize',fit);
+const night=new THREE.Color(0x141a44),dawn=new THREE.Color(0xf2a982);
+scene.background=night.clone();scene.fog=new THREE.FogExp2(night.getHex(),.0021);
+const hemi=new THREE.HemisphereLight(0x8ea0ff,0x2a1a40,.8),sun=new THREE.DirectionalLight(0xffc99a,.6);sun.position.set(1,.6,.3);scene.add(hemi,sun);
+const lam=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true}),glow=(c,o)=>new THREE.MeshBasicMaterial(Object.assign({color:c},o));
+function add(geo,mat,x,y,z,p=scene){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);p.add(m);return m}
+const o=new THREE.Object3D(),col=new THREE.Color();
+function inst(geo,mat,n){const m=new THREE.InstancedMesh(geo,mat,n);m.frustumCulled=false;scene.add(m);return m}
+function set(m,i,x,y,z,a,b=a,c=a){o.position.set(x,y,z);o.scale.set(a,b,c);o.updateMatrix();m.setMatrixAt(i,o.matrix)}
+
+const isles=[],rock=lam(0x5b4a6e),grass=lam(0x3f7d6a);
+for(let i=0;i<90;i++){const a=i/12*Math.PI*2,R=i%2?850:420,r=i<12?45:rnd(18,65);
+ const x=i<12?Math.cos(a)*R:rnd(-S,S),z=i<12?Math.sin(a)*R:rnd(-S,S),y=rnd(-40,90);
+ add(new THREE.CylinderGeometry(r,r*.85,7,9),grass,x,y-3.5,z);
+ add(new THREE.ConeGeometry(r*.85,r*1.3,9),rock,x,y-7-r*.65,z).rotation.x=Math.PI;
+ isles.push({x,y,z,r})}
+const trees=inst(new THREE.ConeGeometry(3,10,6),lam(0xffffff),630);
+isles.forEach((s,i)=>{for(let j=0;j<7;j++){const a=rnd(0,6.3),d=rnd(.35,.85)*s.r,k=rnd(.6,1.6);set(trees,i*7+j,s.x+Math.cos(a)*d,s.y+5*k,s.z+Math.sin(a)*d,k);trees.setColorAt(i*7+j,col.set(0x24667a))}});
+const beacons=isles.slice(0,12).map((s,i)=>{add(new THREE.CylinderGeometry(3,5,26,8),lam(0xcfc4e0),s.x,s.y+13,s.z);
+ const lamp=add(new THREE.OctahedronGeometry(6),glow(0x6a7cff),s.x,s.y+33,s.z);
+ const beam=add(new THREE.CylinderGeometry(4,4,600,12,1,true),glow(0x6a7cff,{transparent:true,opacity:.18,blending:THREE.AdditiveBlending,depthWrite:false,side:2,fog:false}),s.x,s.y+330,s.z);
+ return{s,i,lamp,beam,lit:false}});
+const puffs=inst(new THREE.SphereGeometry(1,8,6),lam(0x6b6fa8),600);
+for(let i=0;i<600;i++)set(puffs,i,rnd(-S,S)*1.3,rnd(-180,-155),rnd(-S,S)*1.3,rnd(50,130),rnd(12,28),rnd(50,130));
+const stars=new THREE.Points(new THREE.BufferGeometry().setFromPoints(Array.from({length:900},()=>new V(rnd(-1,1),rnd(.05,1),rnd(-1,1)).setLength(1200))),new THREE.PointsMaterial({size:2,sizeAttenuation:false,fog:false,transparent:true}));scene.add(stars);
+const fm=inst(new THREE.SphereGeometry(1.1,6,4),glow(0xffe27a),600);
+const flies=Array.from({length:600},(_,i)=>{const s=isles[i%90];return i<15?{x:30+i*18,y:50,z:0,t:0}:{x:s.x+rnd(-1.4,1.4)*s.r,y:s.y+rnd(8,45),z:s.z+rnd(-1.4,1.4)*s.r,t:0}});
+const rings=Array.from({length:55},()=>{const m=add(new THREE.TorusGeometry(10,.8,6,24),glow(0x6ff7e0),rnd(-S,S)*.8,rnd(0,110),rnd(-S,S)*.8);m.rotation.y=rnd(0,3.14);return m});
+const stm=glow(0x8a35c4,{transparent:true,opacity:.6}),storms=Array.from({length:40},()=>add(new THREE.IcosahedronGeometry(11,0),stm,rnd(-S,S)*.8,rnd(0,100),rnd(-S,S)*.8));
+
+const bird=new THREE.Group();scene.add(bird);
+add(new THREE.SphereGeometry(1.2,10,8),glow(0xffb45c),0,0,0,bird).scale.set(1,.8,2.4);
+add(new THREE.SphereGeometry(.85,8,6),glow(0xfff0c0),0,.4,3,bird);
+const wings=[-1,1].map(k=>add(new THREE.BufferGeometry().setFromPoints([new V(0,0,1.5),new V(k*8,0,-1),new V(k,0,-2.2)]),glow(0xff7aa8,{side:2,transparent:true,opacity:.85}),0,0,0,bird));
+const P=new V(0,50,0),trail=Array.from({length:50},()=>P.clone()),tg=new THREE.BufferGeometry().setFromPoints(trail);
+const line=new THREE.Line(tg,new THREE.LineBasicMaterial({color:0xffd36b,transparent:true,opacity:.6}));line.frustumCulled=false;scene.add(line);
+
+let yaw=Math.PI/2,pitch=0,bank=0,light=0,lit=0,energy=1,burst=0,hurt=0,time=0,playing=false,jx=0,jy=0,jid=null,ox,oy,boost=false,msgT=0;
+var ac;const notes=[523,587,659,784,880,1047];
+function tone(f,d,v,type='sine',delay=0){if(!ac)return;const s=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+delay;s.type=type;s.frequency.value=f;g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(v,t+.03);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(g).connect(ac.destination);s.start(t);s.stop(t+d)}
+function msg(t){$('msg').textContent=t;msgT=3.5}
+$('play').onclick=()=>{$('title').hidden=true;playing=true;
+ try{document.documentElement.requestFullscreen?.()?.then(()=>screen.orientation.lock?.('landscape'))?.catch(()=>{})}catch(e){}
+ const A=window.AudioContext||window.webkitAudioContext;if(A){ac=new A();setInterval(()=>{if(document.hidden)return;tone([131,147,175,196][Math.random()*4|0],3.5,.05,'triangle');tone(notes[Math.random()*6|0]/2,2.5,.025,'sine',.8)},2400)}
+ msg('Follow the arrow to the nearest beacon')};
+const stick=$('stick'),knob=stick.firstChild,pt=e=>rot?[e.clientY,innerWidth-e.clientX]:[e.clientX,e.clientY];
+root.addEventListener('pointerdown',e=>{if(!playing||e.target.tagName==='BUTTON'||jid!==null)return;const[x,y]=pt(e);if(x>W*.65)return;jid=e.pointerId;ox=x;oy=y;stick.style.left=x-60+'px';stick.style.top=y-60+'px';stick.style.bottom='auto'});
+addEventListener('pointermove',e=>{if(e.pointerId!==jid)return;const[x,y]=pt(e);jx=clamp((x-ox)/50,-1,1);jy=clamp((oy-y)/50,-1,1);knob.style.transform=`translate(${jx*36}px,${-jy*36}px)`});
+const release=e=>{if(e.pointerId!==jid)return;jid=null;jx=jy=0;knob.style.transform='';stick.style.left=stick.style.top=stick.style.bottom=''};
+addEventListener('pointerup',release);addEventListener('pointercancel',release);
+$('boost').addEventListener('pointerdown',e=>{boost=true;$('boost').setPointerCapture(e.pointerId)});
+for(const n of['pointerup','pointercancel','lostpointercapture'])$('boost').addEventListener(n,()=>boost=false);
+
+const mg=$('mini').getContext('2d');
+function dot(x,z,c,r){mg.fillStyle=c;mg.beginPath();mg.arc(110+x/S*100,110+z/S*100,r,0,7);mg.fill()}
+let last=performance.now();cam.position.set(-30,60,0);
+function loop(now){
+ const dt=clamp((now-last)/1000,0,.05);last=now;time+=dt;
+ let speed=0;
+ if(playing){
+  const soar=boost&&energy>0;energy=clamp(energy+dt*(soar?-.25:.08),0,1);burst-=dt;hurt-=dt;
+  speed=burst>0?95:soar?78:38;
+  yaw-=jx*1.8*dt;pitch+=(jy*.85-pitch)*Math.min(1,4*dt);
+  P.x+=Math.sin(yaw)*Math.cos(pitch)*speed*dt;P.z+=Math.cos(yaw)*Math.cos(pitch)*speed*dt;P.y=clamp(P.y+Math.sin(pitch)*speed*dt,-120,220);
+  if(Math.abs(P.x)>S||Math.abs(P.z)>S){const t=Math.atan2(-P.x,-P.z)-yaw;yaw+=Math.atan2(Math.sin(t),Math.cos(t))*2*dt;msg('The wind turns you back')}
+  for(const s of isles){const dx=P.x-s.x,dz=P.z-s.z,d=Math.hypot(dx,dz)||1;if(d<s.r&&P.y<s.y+4&&P.y>s.y-s.r){if(P.y>s.y-12)P.y=s.y+4;else{P.x=s.x+dx/d*s.r;P.z=s.z+dz/d*s.r}}}
+  for(const r of rings)if(burst<=0&&P.distanceTo(r.position)<12){burst=2;energy=1;tone(1319,.6,.08)}
+  for(const s of storms)if(hurt<=0&&P.distanceTo(s.position)<13){hurt=2.5;const n=Math.min(5,light);light-=n;tone(80,.7,.2,'sawtooth');msg(`A wisp stole ${n} fireflies`)}
+  for(const b of beacons)if(!b.lit&&Math.hypot(P.x-b.s.x,P.z-b.s.z)<20&&Math.abs(P.y-b.s.y-30)<24){
+   if(light<10){msg(`This beacon needs ${10-light} more fireflies`);continue}
+   light-=10;lit++;b.lit=true;b.lamp.material.color.set(0xffe9a0);b.beam.material.color.set(0xffd36b);b.beam.material.opacity=.5;
+   for(let j=0;j<7;j++)trees.setColorAt(b.i*7+j,col.set(j%2?0xff8fb1:0xffc857));trees.instanceColor.needsUpdate=true;
+   notes.forEach((f,i)=>tone(f,2,.07,'triangle',i*.11));
+   msg(lit<12?`Beacon ${lit} of 12 is shining`:`Dawn is back! You took ${Math.floor(time/60)} min ${Math.floor(time%60)} s`)}
+ }
+ flies.forEach((f,i)=>{f.t-=dt;const y=f.y+Math.sin(time*2+i)*1.5;
+  if(playing&&f.t<=0&&(P.x-f.x)**2+(P.y-y)**2+(P.z-f.z)**2<90){f.t=40;light++;tone(notes[light%6],.4,.06)}
+  set(fm,i,f.x,y,f.z,f.t<=0?1+Math.sin(time*6+i)*.25:0)});
+ fm.instanceMatrix.needsUpdate=true;
+ rings.forEach(r=>r.rotation.z+=dt);storms.forEach((s,i)=>{s.position.y+=Math.sin(time+i)*8*dt;s.rotation.y+=dt;s.rotation.x+=dt*.6});
+ beacons.forEach(b=>b.lamp.rotation.y=time);
+ const k=lit/12;scene.background.copy(night).lerp(dawn,k);scene.fog.color.copy(scene.background);hemi.intensity=.8+.4*k;stars.material.opacity=1-k;
+ bank+=(jx*.7-bank)*Math.min(1,5*dt);bird.position.copy(P);bird.rotation.set(-pitch,yaw,bank,'YXZ');
+ wings.forEach((w,i)=>w.rotation.z=(i?1:-1)*Math.sin(time*(speed>38?15:7))*.55);
+ for(let i=49;i>0;i--)trail[i].copy(trail[i-1]);trail[0].copy(P);trail.forEach((p,i)=>tg.attributes.position.setXYZ(i,p.x,p.y,p.z));tg.attributes.position.needsUpdate=true;
+ const fwd=new V(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+ const goal=P.clone().addScaledVector(fwd,-24);goal.y+=8;cam.position.lerp(goal,1-Math.pow(.001,dt));cam.lookAt(P.clone().addScaledVector(fwd,18));
+ cam.fov+=((speed>38?84:68)-cam.fov)*Math.min(1,4*dt);cam.updateProjectionMatrix();stars.position.copy(cam.position);
+ $('hud').textContent=`Beacons ${lit}/12 | Fireflies ${light}`;
+ $('boost').style.background=`conic-gradient(#ffd36b ${energy*360}deg,#8c7fae 0)`;
+ let best,bd=1e9;for(const b of beacons){const d=Math.hypot(b.s.x-P.x,b.s.z-P.z);if(!b.lit&&d<bd){bd=d;best=b}}
+ $('way').hidden=!best;
+ if(best){const rel=Math.atan2(best.s.x-P.x,best.s.z-P.z)-yaw,dy=best.s.y+30-P.y;$('arrow').style.transform=`rotate(${-rel}rad)`;$('dist').textContent=`${Math.round(bd)} m${dy>20?', fly higher':dy<-20?', fly lower':''}`}
+ if((msgT-=dt)<=0)$('msg').textContent='';
+ mg.clearRect(0,0,220,220);isles.forEach(s=>dot(s.x,s.z,'#4f9d8a',s.r/15));beacons.forEach(b=>dot(b.s.x,b.s.z,b.lit?'#ffd36b':'#8d9bff',5));
+ dot(P.x,P.z,'#fff',5);dot(P.x+Math.sin(yaw)*120,P.z+Math.cos(yaw)*120,'#fff',2.5);
+ ren.render(scene,cam);requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body>
+</html>
